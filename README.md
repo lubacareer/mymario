@@ -21,9 +21,9 @@ Open the local address printed by Vite for the library. The dev server serves th
 
 ## Bellwind Post
 
-A hand-painted platformer about two couriers on the sky islands. Choose Nia or Finn at the dispatch desk. Both couriers can collect all 12 optional stamps on each route.
+A hand-painted platformer about two couriers on the sky islands. Choose Nia or Finn at the dispatch desk. Both couriers can collect all 12 optional stamps on each of the four routes.
 
-![Nia and Finn at the dispatch desk with Cloud Carnival unlocked](docs/screenshots/cloud-carnival-desk.webp)
+![Nia and Finn at the dispatch desk with all four route tickets unlocked](docs/screenshots/expanded-dispatch.webp)
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
@@ -41,21 +41,35 @@ Tap Jump for a low hop or hold it for height. Stomp puffbeetles from above. A fa
 
 [Kite Midway on a phone](docs/screenshots/cloud-carnival-phone.webp) · [The first lantern row lit at the grandstand](docs/screenshots/cloud-carnival-grandstand.webp)
 
+**Galeglass Viaduct** opens when you finish Cloud Carnival. Watch the mooring markers to see where the two mail skiffs turn. Ride to the far dock for a shorter crossing, or jump early to reach the stamps on the glass roofs.
+
+**Midnight Clocktower** opens when you finish the viaduct. The first clockwork ledges have a recovery floor. Farther up, wait on a fixed perch and watch the countdown before transferring from the skiff. The ledges signal before they withdraw, including when sound is muted.
+
+| Galeglass Viaduct | Midnight Clocktower |
+| --- | --- |
+| ![Nia jumping from a mail skiff to the upper stamp line](docs/screenshots/galeglass-viaduct.webp) | ![Nia on a clocktower balcony above the retracting ledges](docs/screenshots/midnight-clocktower.webp) |
+
 ## Aphelion Run
 
-Fly three original space roads from a rear chase view. Speed changes your jump distance. Land on marked supply strips to replenish fuel and oxygen, and line up the ship’s shadow with the next platform. Finishing a course unlocks the next and records your best clear time in this browser.
+Fly five original space roads from a rear chase view. Speed changes your jump distance. Land on marked supply strips to replenish fuel and oxygen, and line up the ship’s shadow with the next platform. Finishing a course unlocks the next and records your best clear time in this browser.
 
 ![Flight over the first gap in Dawn Array](public/art/aphelion-run.webp)
 
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Steer | Left / Right or A / D | Hold a direction |
-| Change speed | Up / Down or W / S | Use + or −, then release to hold speed |
+| Change speed | Hold Up / Down or W / S | Tap + or − to change speed by 2 m/s |
 | Jump | Space | Tap Jump while steering |
 | Pause / resume | Escape | Pause / Resume |
 | Retry after a crash | R | Retry |
 
 Dawn Array starts with wide roads and a full-width supply strip. Iceglass Relay offers narrow raised shortcuts in low gravity. Ember Foundry has heavier gravity and a fork between a refueling lane and a faster jump. Losing focus pauses the flight. If browser storage is unavailable, the cup stays playable and keeps times until you leave the page.
+
+**Aurora Switchyard** alternates left and right receiving decks across four gaps. Take the service strip to top up your tanks or the raised rail for a faster time. **Perihelion Gauntlet** runs for 740 m. Catch the marked refill, then use the runway to build speed before the long gap. Replays keep your fastest time on each course, including times saved before the expansion.
+
+| Aurora Switchyard | Perihelion Gauntlet |
+| --- | --- |
+| ![Ship crossing a switchyard gap under the aurora](docs/screenshots/aurora-switchyard.webp) | ![Ship in flight above the solar foundry](docs/screenshots/perihelion-gauntlet.webp) |
 
 ## Verify
 
@@ -67,7 +81,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Simulation tests run at a fixed 60 Hz. Playwright builds the production site and visits the three pages under `/mymario/`. Keyboard and two-finger touch journeys unlock and finish Cloud Carnival and clear all three space roads.
+Simulation tests run at a fixed 60 Hz. Playwright builds the production site and visits the three pages under `/mymario/`. Keyboard and two-finger touch journeys play all four postal routes and all five space roads. Fixed-step traces check jump timing, stamps, and the resources remaining at the finish.
 
 The Game checks workflow tests pushes and pull requests. Before publishing the tested `dist/` artifact to [GitHub Pages](https://lubacareer.github.io/mymario/), the deploy job verifies that the commit is still the head of `main`.
 
