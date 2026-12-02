@@ -170,10 +170,10 @@ function showOverlay(kind: "paused" | "won" | "lost") {
   const won = kind === "won";
   const carnival = state.level.id === "carnival";
   const next = nextDelivery(state.level.id);
-  if (won && next) {
+  if (won) {
     progress.complete(state.level.id);
     refreshRouteTickets();
-    nextRoute.textContent = "Continue to " + ROUTES[next].name;
+    if (next) nextRoute.textContent = "Continue to " + ROUTES[next].name;
   }
   nextRoute.hidden = !won || !next;
   overlay.classList.toggle("finale", won && carnival);

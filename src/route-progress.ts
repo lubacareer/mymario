@@ -19,6 +19,7 @@ export function nextDelivery(id: RouteId): RouteId | undefined {
 
 export function createRouteProgress(storage?: SaveStorage | null) {
   const earned = new Set<RouteId>(["morning"]);
+  const pending = new Set<RouteId>();
   try {
     if (storage === undefined) storage = window.localStorage;
     for (const id of ROUTE_ORDER) {
@@ -38,18 +39,29 @@ export function createRouteProgress(storage?: SaveStorage | null) {
     syncUnlock({ storageArea, key, newValue }: SaveChange) {
       if (!storage || storageArea !== storage || newValue !== UNLOCKED) return false;
       const id = ROUTE_ORDER.find(route => route !== "morning" && TICKET_KEYS[route] === key);
-      if (!id || earned.has(id)) return false;
+      if (!id) return false;
+      pending.delete(id);
+      if (earned.has(id)) return false;
       earned.add(id);
       return true;
     },
     complete(id: RouteId) {
+      if (!isUnlocked(id)) return;
       const next = nextDelivery(id);
-      if (!next || next === "morning" || !isUnlocked(id) || earned.has(next)) return;
-      earned.add(next);
-      try {
-        storage?.setItem(TICKET_KEYS[next], UNLOCKED);
-      } catch {
-        // Keep the earned route playable for this visit.
+      if (next && !earned.has(next)) {
+        earned.add(next);
+        pending.add(next);
+      }
+      if (!storage) return;
+      for (const ticket of ROUTE_ORDER) {
+        if (ticket === "morning" || !pending.has(ticket)) continue;
+        try {
+          storage.setItem(TICKET_KEYS[ticket], UNLOCKED);
+          pending.delete(ticket);
+        } catch {
+          // A later victory retries this ticket before saving its successors.
+          break;
+        }
       }
     },
   };

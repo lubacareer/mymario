@@ -98,9 +98,19 @@ async function finishCampaign(page: Page, send: SendControl, touch = false) {
   else await expect(last).toBeEnabled()
 }
 
-test('Nia completes all four deliveries and collects every stamp by keyboard', async ({ page }) => {
+test('Nia collects every stamp by keyboard and the finale retries a failed Clocktower ticket save', async ({ page }) => {
   test.setTimeout(240_000)
   await startDelivery(page, 'Nia')
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'bellwind-post.midnight-clocktower.v1') {
+        Storage.prototype.setItem = write
+        throw new DOMException('Temporary storage failure', 'QuotaExceededError')
+      }
+      write.call(this, key, value)
+    }
+  })
   const keys = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'Space' }
   await finishCampaign(page, async (control, held) => {
     if (held) await page.keyboard.down(keys[control])
