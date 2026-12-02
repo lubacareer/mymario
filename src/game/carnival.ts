@@ -33,5 +33,5 @@ const FLOAT_TRAVEL = 500
 export function floatAt(ticks: number): Rect {
   const phase = (ticks + FLOAT_PHASE) % (2 * FLOAT_TRIP_TICKS)
   const distance = Math.min(phase, 2 * FLOAT_TRIP_TICKS - phase) / FLOAT_TRIP_TICKS
-  return { x: 1080 + distance * FLOAT_TRAVEL, y: 222, w: 150, h: 16 }
+  return { x: 1080 + distance * FLOAT_TRAVEL, y: 222, w: 128, h: 16 }
 }

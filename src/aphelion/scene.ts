@@ -1,4 +1,4 @@
-import { topSurfaceAt, type Course, type Surface } from './courses'
+import { topSurfaceAt, type Course, type RoadMark, type Surface } from './courses'
 import type { RunState } from './simulation'
 
 type Point = { x: number; y: number }
@@ -14,6 +14,8 @@ const WORLDS = {
   dawn: { file: 'dawn-array', focus: 0.27, panels: ['#32405a', '#39475d'], edge: '#ffbc67' },
   iceglass: { file: 'iceglass-relay', focus: 0.68, panels: ['#254659', '#2d5064'], edge: '#b3fbff' },
   ember: { file: 'ember-foundry', focus: 0.3, panels: ['#4d3c53', '#57455b'], edge: '#ffb280' },
+  aurora: { file: 'aurora-switchyard', focus: 0.62, panels: ['#233c48', '#2e4954'], edge: '#8ff5c0' },
+  perihelion: { file: 'perihelion-gauntlet', focus: 0.35, panels: ['#453943', '#51424a'], edge: '#ffce78' },
 }
 
 /** A fixed chase camera keeps the ship's altitude legible against the landing surface. */
@@ -52,6 +54,7 @@ interface Panel {
   near: number
   far: number
   jumpMark: boolean
+  markings: RoadMark[]
 }
 
 /** Split at every physical edge before depth sorting so barriers and forks occlude correctly. */
@@ -68,7 +71,9 @@ function buildPanels(course: Course): Panel[] {
       const x = (surface.xMin + surface.xMax) / 2
       const jumpMark = surface.kind === 'road' && far === surface.zMax && near < course.length &&
         !topSurfaceAt(course, x, surface.zMax + 0.01)
-      panels.push({ surface, near, far, jumpMark })
+      const markings = (course.markings ?? []).filter(m => m.z >= near && m.z < far &&
+        topSurfaceAt(course, m.x, m.z) === surface)
+      panels.push({ surface, near, far, jumpMark, markings })
     }
   }
   return panels
@@ -86,6 +91,22 @@ function drawBarrier(face: Face, s: Surface, near: number, far: number) {
   for (let x = l + 0.18; x + 0.8 < r; x += 1) {
     face('#ffce8a', [x, 0.72, near], [x + 0.36, 0.72, near],
       [x + 0.84, 1.55, near], [x + 0.48, 1.55, near])
+  }
+}
+
+function paintMark(face: Face, { x, z, kind }: RoadMark, height: number) {
+  if (kind === 'left' || kind === 'right') {
+    const sign = kind === 'left' ? -1 : 1
+    face('#fff0be', [x + sign * 1.2, height, z], [x, height, z + 1.4], [x, height, z + 0.45],
+      [x - sign, height, z + 0.45], [x - sign, height, z - 0.45], [x, height, z - 0.45], [x, height, z - 1.4])
+  } else if (kind === 'takeoff') {
+    for (const offset of [-0.7, 0.7]) rect(face, '#fff0be', x - 0.92, x + 0.92, z + offset, z + offset + 0.3, height)
+  } else {
+    for (const offset of [-0.75, 0.55]) {
+      const tip = z + offset
+      face('#8bffcf', [x - 0.9, height, tip - 0.7], [x, height, tip], [x + 0.9, height, tip - 0.7],
+        [x + 0.9, height, tip - 0.2], [x, height, tip + 0.5], [x - 0.9, height, tip - 0.2])
+    }
   }
 }
 
@@ -134,6 +155,7 @@ function drawPanel(face: Face, panel: Panel, near: number, course: Course) {
         [x + span * 0.65, h, z - 1.19], [x, h, z - 0.54], [x - span * 0.65, h, z - 1.19])
     }
   }
+  for (const mark of panel.markings) if (mark.z >= near) paintMark(face, mark, h)
   // A checkered stripe spans the actual finish deck, including the off-centre Ember landing.
   if (near < course.length && far > course.length - 2) {
     for (let x = l, i = 0; x < r; x++, i++) {

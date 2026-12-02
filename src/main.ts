@@ -10,9 +10,10 @@ import {
 } from "./game/simulation";
 import { createScene } from "./scene";
 import { PostalAudio } from "./sound";
-import { ROUTES, type RouteId } from "./game/level";
+import { ROUTES, ROUTE_ORDER, type RouteId } from "./game/level";
 import { boothSeals, CARNIVAL_PROPS } from "./game/carnival";
-import { createRouteProgress } from "./route-progress";
+import { createRouteProgress, nextDelivery } from "./route-progress";
+import { DISPATCH } from "./dispatch-routes";
 
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   const node = document.getElementById(id);
@@ -38,7 +39,7 @@ const input = new Controls();
 const sound = new PostalAudio();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const cards = document.querySelectorAll<HTMLButtonElement>("[data-hero]");
-const routeTickets = document.querySelectorAll<HTMLButtonElement>(".route-ticket");
+const routeTickets = new Map<RouteId, HTMLButtonElement>();
 const progress = createRouteProgress();
 const scenes = new Map<RouteId, Awaited<ReturnType<typeof createScene>>>();
 let selectedRoute: RouteId = "morning";
@@ -60,48 +61,68 @@ function cancelLaunch() {
 }
 
 function refreshRouteTickets() {
-  for (const ticket of routeTickets) {
-    ticket.disabled = ticket.dataset.route === "carnival" && !progress.carnivalUnlocked;
-    if (!ticket.disabled) ticket.removeAttribute("aria-describedby");
-    ticket.setAttribute("aria-pressed", String(ticket.dataset.route === selectedRoute));
+  let nextUnlock = "";
+  for (const [id, ticket] of routeTickets) {
+    ticket.disabled = !progress.isUnlocked(id);
+    ticket.setAttribute("aria-pressed", String(id === selectedRoute));
+    ticket.querySelector<HTMLElement>(".route-lock")!.hidden = !ticket.disabled;
+    ticket.querySelector<HTMLElement>(".choice-mark")!.hidden = ticket.disabled;
+    if (ticket.disabled) {
+      const previous = ROUTE_ORDER[ROUTE_ORDER.indexOf(id) - 1];
+      const hint = `Finish ${ROUTES[previous].name} to unlock ${ROUTES[id].name}.`;
+      ticket.setAttribute("aria-description", hint);
+      nextUnlock ||= hint;
+    } else {
+      ticket.removeAttribute("aria-description");
+    }
   }
-  element("route-lock").hidden = progress.carnivalUnlocked;
-  element("carnival-choice").hidden = !progress.carnivalUnlocked;
-  element("route-access").hidden = progress.carnivalUnlocked;
+  element("route-access").textContent = nextUnlock;
+  element("route-access").hidden = !nextUnlock;
 }
 
 window.addEventListener("storage", event => {
   if (progress.syncUnlock(event)) refreshRouteTickets();
 });
 
+function routeNumber(id: RouteId) {
+  return "Route " + String(ROUTE_ORDER.indexOf(id) + 1).padStart(2, "0");
+}
+
 function selectRoute(id: RouteId) {
-  if (id === "carnival" && !progress.carnivalUnlocked) return;
+  if (!progress.isUnlocked(id)) return;
   selectedRoute = id;
   desk.dataset.route = id;
   refreshRouteTickets();
   const carnival = id === "carnival";
-  element("desk-route-number").textContent = carnival ? "Route 02" : "Route 01";
-  element("desk-route-place").textContent = carnival ? "Cloud Carnival" : "Sky Islands";
-  element("desk-route-copy").textContent = carnival
-    ? "The parade is waiting for its mail. Wake the brass band, catch the kites and light the rooftop grandstand."
-    : "The morning mail is in your hands. Leap between sky islands and ring the delivery bell.";
-  element("guide-intro").textContent = carnival
-    ? "Earn three booth seals at Cloud Carnival to open the rooftop arch and deliver the parade mail."
-    : "Reach the brass bell at the far end of the sky islands. Either courier can make every jump.";
-  element("guide-checkpoint-name").textContent = carnival ? "The midway checkpoint" : "The windmill";
+  const entry = DISPATCH[id];
+  element("desk-route-number").textContent = routeNumber(id);
+  element("desk-route-place").textContent = id === "morning" ? entry.place : ROUTES[id].name;
+  element("desk-route-copy").textContent = entry.invitation;
+  element("guide-intro").textContent = entry.guide;
+  element("guide-checkpoint-name").textContent = entry.checkpoint + " checkpoint";
   element("guide-checkpoint-copy").textContent = carnival
     ? "Pass the midway post to set your checkpoint. Keep earned seals, ribbons, lit lanterns and stamps after a fall. Three lost lives end the delivery."
-    : "Pass the windmill to set your checkpoint. Collected stamps stay in your bag after a fall. Three lost lives end the delivery.";
+    : "Pass the checkpoint to set your return point. Collected stamps stay in your bag after a fall. Three lost lives end the delivery.";
   element("guide-stamp-total").textContent = String(ROUTES[id].stamps.length);
   element("carnival-guide").hidden = !carnival;
 }
 
-for (const ticket of routeTickets)
+const template = element<HTMLTemplateElement>("route-ticket-template");
+for (const id of ROUTE_ORDER) {
+  const ticket = template.content.querySelector("button")!.cloneNode(true) as HTMLButtonElement;
+  ticket.dataset.route = id;
+  ticket.setAttribute("aria-label", ROUTES[id].name);
+  ticket.querySelector("i")!.className = "ph " + DISPATCH[id].icon;
+  ticket.querySelector("small")!.textContent = routeNumber(id);
+  ticket.querySelector("strong")!.textContent = ROUTES[id].name;
   ticket.addEventListener("click", () => {
     cancelLaunch();
-    selectRoute(ticket.dataset.route === "carnival" ? "carnival" : "morning");
+    selectRoute(id);
   });
-refreshRouteTickets();
+  element("route-options").append(ticket);
+  routeTickets.set(id, ticket);
+}
+selectRoute(selectedRoute);
 
 function selectHero(selected: Hero) {
   hero = selected;
@@ -121,6 +142,7 @@ function clearControls() {
 }
 
 function currentObjective() {
+  if (state.level.id !== "carnival") return DISPATCH[state.level.id].objective[state.checkpoint ? 1 : 0];
   const { drum, ribbons, lanterns } = state.booths;
   if (!drum) return "Bounce on the bandstand drum";
   if (ribbons.size < CARNIVAL_PROPS.ribbons.length) return `Gather kite ribbons · ${ribbons.size}/${CARNIVAL_PROPS.ribbons.length}`;
@@ -131,8 +153,7 @@ function currentObjective() {
 function syncHud() {
   element("lives").textContent = String(state.lives);
   element("stamps").textContent = String(state.collected.size);
-  if (state.level.id !== "carnival") return;
-  element("seals").textContent = String(boothSeals(state.booths));
+  if (state.level.id === "carnival") element("seals").textContent = String(boothSeals(state.booths));
   const objective = currentObjective();
   const label = element("objective");
   if (label.textContent !== objective) label.textContent = objective;
@@ -148,22 +169,23 @@ function showOverlay(kind: "paused" | "won" | "lost") {
   element("pause-guide").hidden = kind !== "paused";
   const won = kind === "won";
   const carnival = state.level.id === "carnival";
-  const morningDelivered = won && !carnival;
-  if (morningDelivered) {
-    progress.unlockCarnival();
+  const next = nextDelivery(state.level.id);
+  if (won) {
+    progress.complete(state.level.id);
     refreshRouteTickets();
+    if (next) nextRoute.textContent = "Continue to " + ROUTES[next].name;
   }
-  nextRoute.hidden = !morningDelivered;
+  nextRoute.hidden = !won || !next;
   overlay.classList.toggle("finale", won && carnival);
   const result = {
     paused: { title: "Delivery paused", icon: "ph-pause-circle", text: "Your courier is ready when you are.", retry: "Restart delivery", action: resume },
     lost: { title: "Out of lives", icon: "ph-envelope-simple", text: "Your mailbag is ready for another run.", retry: "Try again", action: retry },
     won: {
-      title: carnival ? "Parade mail delivered!" : "Delivery complete!",
+      title: DISPATCH[state.level.id].delivered,
       icon: "ph-bell-ringing",
-      text: carnival ? "All three booths are ready for the parade." : "Cloud Carnival is now open.",
+      text: next ? ROUTES[next].name + " is now open." : "All four deliveries are complete.",
       retry: "Play again",
-      action: carnival ? retry : nextRoute,
+      action: next ? nextRoute : retry,
     },
   }[kind];
   element("overlay-title").textContent = result.title;
@@ -185,7 +207,7 @@ function showOverlay(kind: "paused" | "won" | "lost") {
 
 function eventNotice(event: GameEvent) {
   switch (event) {
-    case "checkpoint": return state.level.id === "carnival" ? "Midway checkpoint reached" : "Windmill checkpoint reached";
+    case "checkpoint": return DISPATCH[state.level.id].checkpoint + " checkpoint reached";
     case "hurt": return "A life lost";
     case "drum": return "The brass band is playing!";
     case "ribbon": return state.booths.ribbons.size === CARNIVAL_PROPS.ribbons.length
@@ -252,10 +274,11 @@ function newRun() {
   game.dataset.route = selectedRoute;
   game.setAttribute("aria-label", state.level.name);
   element("route-name").textContent = state.level.name;
-  element("game-route-number").textContent = carnival ? "Route 02" : "Route 01";
-  element("game-route-place").textContent = carnival ? "Parade Grounds" : "Sky Islands";
+  element("game-route-number").textContent = routeNumber(selectedRoute);
+  element("game-route-place").textContent = DISPATCH[selectedRoute].place;
   element("stamp-total").textContent = `/ ${state.level.stamps.length}`;
-  element("booth-progress").hidden = !carnival;
+  element("booth-progress").hidden = selectedRoute === "morning";
+  element("seal-count").hidden = !carnival;
   stage.setAttribute("aria-label", state.level.name + " platform game");
   notice.textContent = "";
   syncHud();
@@ -275,7 +298,7 @@ function newRun() {
 }
 
 async function launchRoute(id: RouteId) {
-  if (id === "carnival" && !progress.carnivalUnlocked) return;
+  if (!progress.isUnlocked(id)) return;
   const sequence = ++launchSequence;
   sound.unlock();
   start.disabled = nextRoute.disabled = true;
@@ -301,7 +324,10 @@ async function launchRoute(id: RouteId) {
   newRun();
 }
 start.addEventListener("click", () => void launchRoute(selectedRoute));
-nextRoute.addEventListener("click", () => void launchRoute("carnival"));
+nextRoute.addEventListener("click", () => {
+  const next = nextDelivery(state.level.id);
+  if (next) void launchRoute(next);
+});
 resume.addEventListener("click", play);
 retry.addEventListener("click", () => {
   cancelLaunch();
@@ -330,9 +356,8 @@ function updateGuideProgress() {
   const readout = element("guide-progress");
   readout.hidden = mode === "desk";
   if (!readout.hidden) {
-    const boothHint = state.level.id === "carnival"
-      ? ` · ${boothSeals(state.booths)}/3 seals · ${currentObjective()}` : "";
-    readout.textContent = `${state.level.name} · ${state.collected.size}/${state.level.stamps.length} stamps${boothHint}`;
+    const boothHint = state.level.id === "carnival" ? ` · ${boothSeals(state.booths)}/3 seals` : "";
+    readout.textContent = `${state.level.name} · ${state.collected.size}/${state.level.stamps.length} stamps${boothHint} · ${currentObjective()}`;
   }
 }
 function openGuide() {

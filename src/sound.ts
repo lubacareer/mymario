@@ -8,6 +8,8 @@ const notes: Record<Exclude<GameEvent, BoothCue | "victory">, [number, number]> 
   hurt: [235, 110],
   checkpoint: [440, 660],
   gameover: [180, 90],
+  "skiff-dock": [392, 587],
+  "clock-warning": [554, 294],
 };
 
 interface Voice {

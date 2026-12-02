@@ -1,6 +1,6 @@
 # Aphelion Run artwork
 
-The built-in ImageGen tool generated three original panoramas at 1672 × 941. The game loads the WebP for the selected course from `public/art/aphelion/`. The canvas renderer draws the ship, landing shadow, track panels, barriers and markings from world coordinates.
+The built-in ImageGen tool generated five original panoramas at 1672 × 941. The game loads the WebP for the selected course from `public/art/aphelion/`. The canvas renderer draws the ship, landing shadow, track panels, barriers and markings from world coordinates.
 
 ## Generation prompts
 
@@ -19,3 +19,9 @@ Iceglass Relay: the dark face of an icy moon is wrapped in a luminous thin turqu
 ### ember-foundry
 
 Ember Foundry: a bright corona around a small eclipsed vermilion sun in the upper left third, a broad distant arc of drifting ash and asteroid fragments high across a carmine and plum sky. Monumental angular volcanic rock spires rise on the far right and smaller silhouettes at left, faint orange fissures, burgundy mist over a distant magenta caldera. Dramatic molten atmosphere balanced by deep violet shadows, sparse crisp stars, distant metallic glints.
+
+## Expansion art direction
+
+**Aurora Switchyard** places the course above an icy basin. Long green and cyan auroral bands frame a suspended station and its small amber windows. The haze separates those distant structures from the alternating receiving decks.
+
+**Perihelion Gauntlet** follows the rim of a solar observatory. A bright corona and radial collector panels rise above the red terrain. The open central horizon leaves room for the player to read runway markings and line up the service approach.

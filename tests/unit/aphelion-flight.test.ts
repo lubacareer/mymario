@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { COURSES, topSurfaceAt, type Course, type Surface } from '../../src/aphelion/courses'
 import { createRun, MAX_SPEED, MIN_SPEED, STEP, stepRun, type FlightInput, type RunState } from '../../src/aphelion/simulation'
 import { createProgressStore } from '../../src/aphelion/progress'
-import { routes } from '../fixtures/aphelion-routes'
+import { routes, fastLines, type FlightTrace } from '../fixtures/aphelion-routes'
 
 const idle: FlightInput = { steer: 0, throttle: 0, jump: false }
 const road: Surface = { xMin: -6, xMax: 6, zMin: 0, zMax: 1000, height: 0, kind: 'road' }
@@ -154,25 +154,89 @@ describe('flight dynamics', () => {
   })
 })
 
+function flyTrace(course: Course, trace: FlightTrace) {
+  const run = createRun(course)
+  const events = []
+  const elevatedLandings: number[] = []
+  for (let tick = 0; run.status === 'racing'; tick++) {
+    const steer = trace.steering.find(([start, end]) => tick >= start && tick < end)?.[2] ?? 0
+    const throttle = trace.accelerate?.some(([start, end]) => tick >= start && tick < end) ? 1 : 0
+    const airborne = !run.grounded
+    events.push(...stepRun(run, { steer, throttle, jump: trace.jumps.includes(tick) }))
+    if (airborne && run.grounded && run.y > 0) elevatedLandings.push(run.y)
+  }
+  return { run, events, elevatedLandings }
+}
+
 describe('authored courses', () => {
+  it('extends the cup beyond Ember and keeps the original roads in order', () => {
+    expect(COURSES.map(c => c.id)).toEqual(['dawn', 'iceglass', 'ember', 'aurora', 'perihelion'])
+  })
+
+  it('retunes the original three roads while retaining a generous first landing', () => {
+    const [dawn, ice, ember] = COURSES
+    expect(topSurfaceAt(dawn, 0, 77)).toBeUndefined()
+    expect(topSurfaceAt(dawn, 0, 78)).toBeDefined()
+    expect(topSurfaceAt(dawn, 0, 399)).toBeUndefined()
+    expect(topSurfaceAt(ice, -3, 303)).toBeUndefined()
+    expect(topSurfaceAt(ice, -3, 304)).toMatchObject({ xMin: -6.5, xMax: 1 })
+    expect(topSurfaceAt(ember, -3, 303)).toBeUndefined()
+    expect(topSurfaceAt(ember, -3, 304)).toMatchObject({ xMin: -5.8, xMax: 0.4 })
+    expect(topSurfaceAt(ember, -3, 361)?.kind).toBe('barrier')
+  })
   for (const course of COURSES) {
     it(`clears ${course.name} using only player inputs and the supply line`, () => {
-      const run = createRun(course)
       const route = routes[course.id]
-      const events = []
-      for (let frame = 0; frame < 2400 && run.status === 'racing'; frame++) {
-        const steer = route.steering.find(([start, end]) => frame >= Math.round(start / STEP) && frame < Math.round(end / STEP))?.[2] ?? 0
-        const jump = route.jumps.some(time => frame === Math.round(time / STEP))
-        events.push(...stepRun(run, { steer, throttle: 0, jump }))
-      }
+      const { run, events } = flyTrace(course, route)
       expect({ status: run.status, z: Math.round(run.z), failure: run.failure }).toMatchObject({ status: 'finished' })
       expect(events).toContain('refill')
       expect(events.at(-1)).toBe('finish')
       expect(run.fuel).toBeGreaterThan(0)
       expect(run.oxygen).toBeGreaterThan(0)
-      expect(run.elapsed).toBeCloseTo(course.length / 20, 1)
+      expect(Math.abs(run.elapsed / STEP - route.finishTick)).toBeLessThanOrEqual(2)
     })
   }
+
+  for (const id of ['aurora', 'perihelion'] as const) {
+    const course = COURSES.find(c => c.id === id)!
+    const main = routes[id]
+    it(`allows every mandatory ${id} jump six ticks early or late`, () => {
+      for (let i = 0; i < main.jumps.length; i++) {
+        for (let offset = -6; offset <= 6; offset++) {
+          const jumps = main.jumps.map((tick, j) => j === i ? tick + offset : tick)
+          const { run } = flyTrace(course, { ...main, jumps })
+          expect(run.status, `jump ${i + 1}, offset ${offset}`).toBe('finished')
+          expect(Math.min(run.fuel, run.oxygen)).toBeGreaterThan(20)
+        }
+      }
+    })
+    it(`offers an earlier ${id} clear over its raised direct rail`, () => {
+      const quick = flyTrace(course, fastLines[id])
+      const safe = flyTrace(course, main)
+      expect(quick.run.status).toBe('finished')
+      expect(quick.elevatedLandings).toHaveLength(1)
+      expect(safe.elevatedLandings).toHaveLength(0)
+      expect(quick.events.filter(event => event === 'refill')).toHaveLength(id === 'aurora' ? 0 : 1)
+      expect(quick.run.elapsed).toBeLessThan(safe.run.elapsed)
+      expect(Math.min(quick.run.fuel, quick.run.oxygen)).toBeGreaterThan(15)
+    })
+  }
+
+  it('makes the Perihelion refill necessary even for a perfect cruise', () => {
+    const course = COURSES.find(c => c.id === 'perihelion')!
+    // A continuous flat deck is the most forgiving possible route without a refill.
+    const run = createRun({ ...course, surfaces: [{ ...road, zMax: course.length + 1 }] })
+    while (run.status === 'racing') stepRun(run, { ...idle, throttle: 1 })
+    expect(run.status).toBe('crashed')
+    expect(['fuel', 'oxygen']).toContain(run.failure)
+    expect(run.z).toBeLessThan(course.length)
+  })
+
+  it('allows a slightly short throttle hold on the Perihelion service line', () => {
+    const main = routes.perihelion
+    const accelerate = main.accelerate!.map(([start, end]): [number, number] => [start, end - 2])
+    expect(flyTrace(COURSES[4], { ...main, accelerate }).run.status).toBe('finished')
+  })
 
   it('offers a full-throttle clear via the raised Iceglass spurs', () => {
     const run = createRun(COURSES[1])
@@ -218,10 +282,95 @@ describe('authored courses', () => {
   })
 })
 
+const legacyKey = 'aphelion-run.best-times.v1'
+
+function memoryStorage() {
+  const entries = new Map<string, string>()
+  return {
+    get length() { return entries.size },
+    key: (index: number) => [...entries.keys()][index] ?? null,
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => { entries.set(key, value) },
+    removeItem: (key: string) => { entries.delete(key) },
+  }
+}
+
 describe('cup progress', () => {
+  it('carries saved Ember champions into Aurora and unlocks the finale only after an Aurora clear', () => {
+    const storage = memoryStorage()
+    storage.setItem(legacyKey, JSON.stringify({ dawn: 24.1, iceglass: 24.4, ember: 25.3 }))
+    const store = createProgressStore(storage)
+    expect(store.isUnlocked('aurora')).toBe(true)
+    expect(store.isUnlocked('perihelion')).toBe(false)
+    store.recordClear('aurora', 29)
+    const restored = createProgressStore(storage)
+    expect(restored.isUnlocked('perihelion')).toBe(true)
+    expect(restored.bestTimes).toEqual({ dawn: 24.1, iceglass: 24.4, ember: 25.3, aurora: 29 })
+  })
+  it('imports preview records before a legacy tab rewrites its three-course save', () => {
+    const storage = memoryStorage()
+    const preview = { dawn: 24, iceglass: 25, ember: 26, aurora: 29, perihelion: 30 }
+    storage.setItem(legacyKey, JSON.stringify(preview))
+    const current = createProgressStore(storage)
+    expect(current.bestTimes).toEqual(preview)
+    expect(storage.getItem(legacyKey)).toBe(JSON.stringify(preview))
+    storage.setItem(legacyKey, JSON.stringify({ dawn: 23, iceglass: 28, ember: 26 }))
+    const restored = createProgressStore(storage)
+    expect(restored.bestTimes).toEqual({ ...preview, dawn: 23 })
+    expect(restored.isUnlocked('perihelion')).toBe(true)
+    restored.recordClear('perihelion', 27)
+    expect(JSON.parse(storage.getItem(legacyKey)!)).toEqual({ dawn: 23, iceglass: 28, ember: 26 })
+  })
+
+  it.each(['dawn', 'iceglass'] as const)('preserves an overlapping %s clear from another tab', course => {
+    const storage = memoryStorage()
+    const first = createProgressStore(storage)
+    first.recordClear('dawn', 25)
+    const second = createProgressStore(storage)
+    const write = storage.setItem
+    storage.setItem = (key, value) => {
+      // The second tab saves after the first read its snapshot, before the pending write.
+      storage.setItem = write
+      second.recordClear(course, 18)
+      write(key, value)
+    }
+    first.recordClear('dawn', 19)
+    const expected = course === 'dawn' ? { dawn: 18 } : { dawn: 19, iceglass: 18 }
+    expect(createProgressStore(storage).bestTimes).toEqual(expected)
+  })
+
+  it('retains a persisted record if an improvement fails, and retries session records on the next clear', () => {
+    const storage = memoryStorage()
+    const store = createProgressStore(storage)
+    store.recordClear('dawn', 26)
+    const write = storage.setItem
+    storage.setItem = () => { throw new Error('Temporarily full') }
+    store.recordClear('dawn', 23)
+    expect(store.bestTimes.dawn).toBe(23)
+    expect(createProgressStore(storage).bestTimes.dawn).toBe(26)
+    storage.setItem = write
+    store.recordClear('iceglass', 25)
+    expect(createProgressStore(storage).bestTimes).toEqual({ dawn: 23, iceglass: 25 })
+    expect(storage.length).toBe(2)
+  })
+
+  it('restores a valid v2 record despite a damaged legacy save and ignores gaps in the cup', () => {
+    const storage = memoryStorage()
+    storage.setItem(legacyKey, 'incomplete JSON')
+    const prefix = 'aphelion-run.best-times.v2:'
+    storage.setItem(prefix + 'dawn:22.5', 'cleared')
+    storage.setItem(prefix + 'dawn:-1', 'cleared')
+    storage.setItem(prefix + 'dawn:1:extra', 'cleared')
+    storage.setItem(prefix + 'iceglass:21', 'damaged')
+    storage.setItem(prefix + 'ember:26', 'cleared')
+    const store = createProgressStore(storage)
+    expect(store.bestTimes).toEqual({ dawn: 22.5 })
+    expect(store.isUnlocked('iceglass')).toBe(true)
+    expect(store.isUnlocked('aurora')).toBe(false)
+  })
+
   it('unlocks roads in order, retains best times, and restores them on reload', () => {
-    let saved: string | null = null
-    const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value } }
+    const storage = memoryStorage()
     const store = createProgressStore(storage)
     expect(store.isUnlocked('dawn')).toBe(true)
     expect(store.isUnlocked('iceglass')).toBe(false)
@@ -239,7 +388,7 @@ describe('cup progress', () => {
 
   it('keeps the entire cup playable in memory with denied reads and writes', () => {
     const denied = () => { throw new Error('Storage denied') }
-    const store = createProgressStore({ getItem: denied, setItem: denied })
+    const store = createProgressStore({ ...memoryStorage(), getItem: denied, key: denied, setItem: denied })
     for (const course of COURSES) {
       expect(store.isUnlocked(course.id)).toBe(true)
       store.recordClear(course.id, 27)
@@ -249,7 +398,9 @@ describe('cup progress', () => {
 
   it.each(['invalid json', 'null', '[]', '{"dawn":-2,"iceglass":1}', '{"dawn":"bad"}', '{"iceglass":2}'])(
     'handles malformed or nonsequential progress %s', raw => {
-      const store = createProgressStore({ getItem: () => raw, setItem: () => {} })
+      const storage = memoryStorage()
+      storage.setItem(legacyKey, raw)
+      const store = createProgressStore(storage)
       expect(store.bestTimes).toEqual({})
       expect(store.isUnlocked('ember')).toBe(false)
     },

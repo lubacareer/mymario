@@ -14,7 +14,7 @@ it.each([[1200, 675], [375, 520]])('projects readable depth and elevation in a %
   expect(project(0, 2, 100).y).toBeLessThan(here.y)
 })
 
-it.each(['dawn-array', 'iceglass-relay', 'ember-foundry'])('ships a real WebP panorama for %s', name => {
+it.each(['dawn-array', 'iceglass-relay', 'ember-foundry', 'aurora-switchyard', 'perihelion-gauntlet'])('ships a real WebP panorama for %s', name => {
   const data = readFileSync(`public/art/aphelion/${name}.webp`)
   expect(data.toString('ascii', 0, 4)).toBe('RIFF')
   expect(data.toString('ascii', 8, 12)).toBe('WEBP')
