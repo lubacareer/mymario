@@ -81,23 +81,34 @@ async function completeCup(page: Page, touch: boolean) {
   }
   await launch('Launch course')
   const send = touch ? await touchControls(page) : keyboardControls(page)
-  for (const id of ['dawn', 'iceglass', 'ember', 'aurora', 'perihelion'] as const) {
+  const clearTimes: Record<string, string> = {}
+  for (const [id, title] of [
+    ['dawn', 'Dawn Array'], ['iceglass', 'Iceglass Relay'], ['ember', 'Ember Foundry'],
+    ['aurora', 'Aurora Switchyard'], ['perihelion', 'Perihelion Gauntlet'],
+  ] as const) {
     if (id !== 'dawn') await launch('Next course')
     await flyCourse(page, id, send, touch)
+    await expect(page.locator('#result-course')).toHaveText(title)
+    const elapsed = await page.locator('#clock').innerText()
+    expect(elapsed).toMatch(/^\d+:\d{2}\.\d{2}$/)
+    clearTimes[title] = elapsed
   }
   await expect(page.getByRole('heading', { name: 'Cup complete' })).toBeVisible()
+  return clearTimes
 }
 
 test('a keyboard pilot finishes all five courses and retains best times after reload', async ({ page }) => {
   test.setTimeout(180_000)
   await page.setViewportSize({ width: 960, height: 640 })
-  await completeCup(page, false)
+  const clearTimes = await completeCup(page, false)
   await page.reload()
-  for (const title of ['Dawn Array', 'Iceglass Relay', 'Ember Foundry', 'Aurora Switchyard', 'Perihelion Gauntlet']) {
+  // Dawn and Iceglass can finish at the same time. Select them between different records.
+  for (const title of ['Ember Foundry', 'Dawn Array', 'Aurora Switchyard', 'Iceglass Relay', 'Perihelion Gauntlet']) {
     const course = page.getByRole('button', { name: title, exact: true })
     await expect(course).toBeEnabled()
     await course.click({ force: true })
-    await expect(page.locator('#course-best')).toHaveText(/\d[.:]\d{2}/)
+    await expect(course).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('#course-best')).toHaveText(clearTimes[title])
   }
 })
 
@@ -229,4 +240,29 @@ test('throttle holds, pause freezes instruments, and a crash can be retried imme
   await page.keyboard.press('r')
   await expect(page.locator('#cockpit')).toHaveAttribute('data-state', 'running')
   await expect(page.locator('#progress')).toHaveText('0%')
+})
+
+test('an older tab saving a three-course cup preserves expert records on reload', async ({ page, context }) => {
+  const legacyTab = await context.newPage()
+  await legacyTab.goto('./')
+  const legacyKey = 'aphelion-run.best-times.v1'
+  await legacyTab.evaluate(key => localStorage.setItem(key, JSON.stringify({
+    dawn: 24.1, iceglass: 24.5, ember: 25.3, aurora: 28.7, perihelion: 27.4,
+  })), legacyKey)
+  await page.goto('games/aphelion-run/')
+  const finale = page.getByRole('button', { name: 'Perihelion Gauntlet', exact: true })
+  await expect(finale).toBeEnabled()
+
+  await legacyTab.evaluate(key => localStorage.setItem(key, JSON.stringify({
+    dawn: 25, iceglass: 24.5, ember: 25.1,
+  })), legacyKey)
+  await page.reload()
+  await expect(finale).toBeEnabled()
+  for (const [name, best] of [
+    ['Dawn Array', '0:24.10'], ['Iceglass Relay', '0:24.50'], ['Ember Foundry', '0:25.10'],
+    ['Aurora Switchyard', '0:28.70'], ['Perihelion Gauntlet', '0:27.40'],
+  ]) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(page.locator('#course-best')).toHaveText(best)
+  }
 })

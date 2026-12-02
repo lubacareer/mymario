@@ -282,10 +282,23 @@ describe('authored courses', () => {
   })
 })
 
+const legacyKey = 'aphelion-run.best-times.v1'
+
+function memoryStorage() {
+  const entries = new Map<string, string>()
+  return {
+    get length() { return entries.size },
+    key: (index: number) => [...entries.keys()][index] ?? null,
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => { entries.set(key, value) },
+    removeItem: (key: string) => { entries.delete(key) },
+  }
+}
+
 describe('cup progress', () => {
   it('carries saved Ember champions into Aurora and unlocks the finale only after an Aurora clear', () => {
-    let saved = JSON.stringify({ dawn: 24.1, iceglass: 24.4, ember: 25.3 })
-    const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value } }
+    const storage = memoryStorage()
+    storage.setItem(legacyKey, JSON.stringify({ dawn: 24.1, iceglass: 24.4, ember: 25.3 }))
     const store = createProgressStore(storage)
     expect(store.isUnlocked('aurora')).toBe(true)
     expect(store.isUnlocked('perihelion')).toBe(false)
@@ -294,9 +307,70 @@ describe('cup progress', () => {
     expect(restored.isUnlocked('perihelion')).toBe(true)
     expect(restored.bestTimes).toEqual({ dawn: 24.1, iceglass: 24.4, ember: 25.3, aurora: 29 })
   })
+  it('imports preview records before a legacy tab rewrites its three-course save', () => {
+    const storage = memoryStorage()
+    const preview = { dawn: 24, iceglass: 25, ember: 26, aurora: 29, perihelion: 30 }
+    storage.setItem(legacyKey, JSON.stringify(preview))
+    const current = createProgressStore(storage)
+    expect(current.bestTimes).toEqual(preview)
+    expect(storage.getItem(legacyKey)).toBe(JSON.stringify(preview))
+    storage.setItem(legacyKey, JSON.stringify({ dawn: 23, iceglass: 28, ember: 26 }))
+    const restored = createProgressStore(storage)
+    expect(restored.bestTimes).toEqual({ ...preview, dawn: 23 })
+    expect(restored.isUnlocked('perihelion')).toBe(true)
+    restored.recordClear('perihelion', 27)
+    expect(JSON.parse(storage.getItem(legacyKey)!)).toEqual({ dawn: 23, iceglass: 28, ember: 26 })
+  })
+
+  it.each(['dawn', 'iceglass'] as const)('preserves an overlapping %s clear from another tab', course => {
+    const storage = memoryStorage()
+    const first = createProgressStore(storage)
+    first.recordClear('dawn', 25)
+    const second = createProgressStore(storage)
+    const write = storage.setItem
+    storage.setItem = (key, value) => {
+      // The second tab saves after the first read its snapshot, before the pending write.
+      storage.setItem = write
+      second.recordClear(course, 18)
+      write(key, value)
+    }
+    first.recordClear('dawn', 19)
+    const expected = course === 'dawn' ? { dawn: 18 } : { dawn: 19, iceglass: 18 }
+    expect(createProgressStore(storage).bestTimes).toEqual(expected)
+  })
+
+  it('retains a persisted record if an improvement fails, and retries session records on the next clear', () => {
+    const storage = memoryStorage()
+    const store = createProgressStore(storage)
+    store.recordClear('dawn', 26)
+    const write = storage.setItem
+    storage.setItem = () => { throw new Error('Temporarily full') }
+    store.recordClear('dawn', 23)
+    expect(store.bestTimes.dawn).toBe(23)
+    expect(createProgressStore(storage).bestTimes.dawn).toBe(26)
+    storage.setItem = write
+    store.recordClear('iceglass', 25)
+    expect(createProgressStore(storage).bestTimes).toEqual({ dawn: 23, iceglass: 25 })
+    expect(storage.length).toBe(2)
+  })
+
+  it('restores a valid v2 record despite a damaged legacy save and ignores gaps in the cup', () => {
+    const storage = memoryStorage()
+    storage.setItem(legacyKey, 'incomplete JSON')
+    const prefix = 'aphelion-run.best-times.v2:'
+    storage.setItem(prefix + 'dawn:22.5', 'cleared')
+    storage.setItem(prefix + 'dawn:-1', 'cleared')
+    storage.setItem(prefix + 'dawn:1:extra', 'cleared')
+    storage.setItem(prefix + 'iceglass:21', 'damaged')
+    storage.setItem(prefix + 'ember:26', 'cleared')
+    const store = createProgressStore(storage)
+    expect(store.bestTimes).toEqual({ dawn: 22.5 })
+    expect(store.isUnlocked('iceglass')).toBe(true)
+    expect(store.isUnlocked('aurora')).toBe(false)
+  })
+
   it('unlocks roads in order, retains best times, and restores them on reload', () => {
-    let saved: string | null = null
-    const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value } }
+    const storage = memoryStorage()
     const store = createProgressStore(storage)
     expect(store.isUnlocked('dawn')).toBe(true)
     expect(store.isUnlocked('iceglass')).toBe(false)
@@ -314,7 +388,7 @@ describe('cup progress', () => {
 
   it('keeps the entire cup playable in memory with denied reads and writes', () => {
     const denied = () => { throw new Error('Storage denied') }
-    const store = createProgressStore({ getItem: denied, setItem: denied })
+    const store = createProgressStore({ ...memoryStorage(), getItem: denied, key: denied, setItem: denied })
     for (const course of COURSES) {
       expect(store.isUnlocked(course.id)).toBe(true)
       store.recordClear(course.id, 27)
@@ -324,7 +398,9 @@ describe('cup progress', () => {
 
   it.each(['invalid json', 'null', '[]', '{"dawn":-2,"iceglass":1}', '{"dawn":"bad"}', '{"iceglass":2}'])(
     'handles malformed or nonsequential progress %s', raw => {
-      const store = createProgressStore({ getItem: () => raw, setItem: () => {} })
+      const storage = memoryStorage()
+      storage.setItem(legacyKey, raw)
+      const store = createProgressStore(storage)
       expect(store.bestTimes).toEqual({})
       expect(store.isUnlocked('ember')).toBe(false)
     },
