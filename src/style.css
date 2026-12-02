@@ -253,6 +253,12 @@ h1 em {
 #desk[data-route="carnival"] .card-sky {
   background-image: url("/art/carnival/sky.webp");
 }
+#desk[data-route="viaduct"] .card-sky {
+  background-image: url("/art/viaduct/sky.webp");
+}
+#desk[data-route="clocktower"] .card-sky {
+  background-image: url("/art/clocktower/sky.webp");
+}
 .route-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -268,6 +274,10 @@ h1 em {
   border: 1px solid var(--border);
   border-radius: 7px;
   background: #fcfaf3;
+}
+@media (min-width: 1040px) {
+  .route-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .route-ticket { gap: 8px; padding-inline: 10px; }
 }
 .route-ticket > i:first-child {
   color: var(--green);
@@ -299,7 +309,7 @@ h1 em {
 .route-ticket[data-route="carnival"]:enabled > i:first-child {
   color: var(--coral);
 }
-#route-lock {
+.route-lock {
   margin-left: auto;
 }
 #route-access {
@@ -328,7 +338,7 @@ h1 em {
   font-size: 19px;
 }
 #objective { font-weight: 650; }
-#game[data-route="carnival"] .game-header { margin-bottom: 0; }
+#game:not([data-route="morning"]) .game-header { margin-bottom: 0; }
 .game-overlay.finale {
   background: linear-gradient(to bottom, transparent, #203e3c3d);
   align-items: end;
@@ -971,7 +981,7 @@ dialog dd {
     height: calc(100svh - 112px);
     min-height: 120px;
   }
-  #game[data-route="carnival"] #stage {
+  #game:not([data-route="morning"]) #stage {
     height: calc(100svh - 148px);
   }
   .booth-progress { padding: 2px 0 4px; }

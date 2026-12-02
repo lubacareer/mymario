@@ -44,3 +44,11 @@ Bottom CENTER: four full-body cheering little diverse sky villagers shoulder-to-
 Bottom RIGHT: one ceremonial entry arch for a street carnival, two teal and coral striped narrow posts, an ornate curved brass crown with winged envelope motif and a gold star at the top. Large fully transparent open doorway from floor to arch top. No words, signage lettering or dangling drape in opening.
 
 Style across ALL six assets: richly detailed traditional animation background painting in opaque gouache and colored pencil, confident midnight-blue ink and print hatching, outlined friendly shapes, aged brass, warm coral sunset rim light, cream reflections, refined texture. These assets need to read at small video game scale. No labels, no numbers, no typography, no UI, no drawn lines separating the grid. Wide 3:2 composition, equal sized cells.
+
+## Galeglass Viaduct and Midnight Clocktower
+
+ImageGen supplied two 1672 × 941 panoramas, a transparent pair of landmarks and a four-cell sheet of terrain and moving decks. Each district has its own `sky.webp`, `landmark.webp`, `island.webp` and `deck.webp` under `public/art/`. The landmark and terrain exports retain their original alpha.
+
+Galeglass Viaduct uses pale daylight, etched iron bridges and sea-green glass. A windsock above the weather station marks the checkpoint. The skiffs have a flat deck above a painted hull. The renderer adds a suspended cable and two lamps that mark each end of a skiff's travel.
+
+Midnight Clocktower uses a crescent moon, distant clock faces and warm windows against an indigo sky. The bell stands at the foot of an illustrated clock tower. Copper-framed slate roofs form permanent landings. The brass clock decks show chevrons and a three-bar countdown before retracting to a pair of empty sockets. The game draws these signals from the same simulation tick used for collision detection.

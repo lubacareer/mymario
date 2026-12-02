@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#f8f5e9" />
     <meta
       name="description"
-      content="Deliver the morning mail with Nia or Finn and unlock a second route through the Cloud Carnival."
+      content="Carry the mail with Nia or Finn across four sky-island routes, from the hilltop post office to the Midnight Clocktower."
     />
     <title>Bellwind Post · Sky Islands</title>
     <link
@@ -71,20 +71,16 @@
         </div>
 
         <div class="dispatch">
-          <div class="route-options" role="group" aria-label="Delivery routes">
-            <button class="route-ticket" data-route="morning" aria-label="Morning Delivery" aria-pressed="true">
-              <i class="ph ph-sun-horizon" aria-hidden="true"></i>
-              <span><small>Route 01</small><strong>Morning Delivery</strong></span>
+          <div class="route-options" id="route-options" role="group" aria-label="Delivery routes"></div>
+          <template id="route-ticket-template">
+            <button type="button" class="route-ticket">
+              <i aria-hidden="true"></i>
+              <span><small></small><strong></strong></span>
+              <i class="ph ph-lock-simple route-lock" aria-hidden="true"></i>
               <span class="choice-mark" aria-hidden="true"></span>
             </button>
-            <button class="route-ticket" data-route="carnival" aria-label="Cloud Carnival" aria-describedby="route-access" aria-pressed="false" disabled>
-              <i class="ph ph-mask-happy" aria-hidden="true"></i>
-              <span><small>Route 02</small><strong>Cloud Carnival</strong></span>
-              <i class="ph ph-lock-simple" id="route-lock" aria-hidden="true"></i>
-              <span class="choice-mark" id="carnival-choice" aria-hidden="true" hidden></span>
-            </button>
-          </div>
-          <p id="route-access">Finish Morning Delivery to unlock Cloud Carnival.</p>
+          </template>
+          <p id="route-access"></p>
           <div class="dispatch-title">
             <h2>Choose your courier</h2>
             <span class="section-line"></span
@@ -142,7 +138,7 @@
           </div>
         </div>
         <div class="booth-progress" id="booth-progress" hidden>
-          <span class="seal-count"><i class="ph ph-seal-check" aria-hidden="true"></i> <strong id="seals">0</strong>/3 seals</span>
+          <span class="seal-count" id="seal-count"><i class="ph ph-seal-check" aria-hidden="true"></i> <strong id="seals">0</strong>/3 seals</span>
           <span id="objective" aria-live="polite" aria-atomic="true"></span>
         </div>
         <div class="stage-frame">

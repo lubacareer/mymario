@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { carnivalFinishTick, carnivalInputTrace } from '../fixtures/carnival-route'
+import { expansionRoutes } from '../fixtures/bellwind-expansion'
 
 async function startDelivery(page: Page, hero: 'Nia' | 'Finn', touch = false) {
   await page.clock.install({ time: new Date('2030-01-01T12:00:00Z') })
@@ -15,35 +16,19 @@ async function startDelivery(page: Page, hero: 'Nia' | 'Finn', touch = false) {
   await expect(page.locator('#lives')).toContainText('3')
 }
 
-// Times from a real forward run. All interactions pass through the game's
-// regular input listeners; the clock keeps the route repeatable on CI.
-const takeoffs = [121, 230, 341, 416, 496, 591, 643, 706, 783, 833]
-
-async function flyRoute(page: Page, pressJump: () => Promise<void>, releaseJump: () => Promise<void>) {
-  let elapsed = 0
-  const advanceTo = async (tick: number) => {
-    const end = Math.round(tick * 1000 / 60)
-    await page.clock.runFor(end - elapsed)
-    elapsed = end
-  }
-  for (const takeoff of takeoffs) {
-    await advanceTo(takeoff)
-    await pressJump()
-    await advanceTo(takeoff + 35)
-    await releaseJump()
-  }
-  await advanceTo(900)
+type Control = 'left' | 'right' | 'jump'
+type SendControl = (control: Control, held: boolean) => Promise<void>
+interface Journey {
+  trace: typeof carnivalInputTrace
+  finishTick: number
 }
 
-type CarnivalControl = 'left' | 'right' | 'jump'
-type SendControl = (control: CarnivalControl, held: boolean) => Promise<void>
-
-async function playCarnival(page: Page, send: SendControl) {
+async function flyRoute(page: Page, route: Journey, send: SendControl) {
   let elapsed = 0
   let direction = 0
   let jumping = false
-  const release = { tick: carnivalFinishTick + 12, direction: 0, jump: false }
-  for (const input of [...carnivalInputTrace, release]) {
+  const release = { tick: route.finishTick + 12, direction: 0, jump: false }
+  for (const input of [...route.trace, release]) {
     const time = Math.round(input.tick * 1000 / 60)
     if (time > elapsed) await page.clock.runFor(time - elapsed)
     elapsed = time
@@ -57,45 +42,70 @@ async function playCarnival(page: Page, send: SendControl) {
       await send('jump', jumping)
     }
   }
-  await expect(page.getByRole('heading', { name: 'Parade mail delivered!' })).toBeVisible()
-  await expect(page.locator('#seals')).toHaveText('3')
+  await expect(page.locator('#overlay-title')).toBeVisible()
   await expect(page.locator('#stamps')).toHaveText('12')
+  await expect(page.locator('#lives')).toHaveText('3')
 }
 
-async function checkCarnivalStart(page: Page) {
-  await expect(page.getByRole('heading', { name: 'Cloud Carnival', exact: true })).toBeVisible()
-  await expect(page.locator('#seals')).toHaveText('0')
-  await expect(page.locator('#objective')).toContainText(/drum|bandstand/i)
+async function finishCampaign(page: Page, send: SendControl, touch = false) {
+  const press = async (name: string) => {
+    const button = page.getByRole('button', { name, exact: true })
+    if (touch) await button.tap({ force: true })
+    else await button.click({ force: true })
+  }
+  await flyRoute(page, expansionRoutes.morning, send)
+  await expect(page.getByRole('heading', { name: 'Delivery complete!' })).toBeVisible()
+  if (!touch) {
+    await page.route('**/art/carnival/bandstand.webp', route => route.abort(), { times: 1 })
+    await press('Continue to Cloud Carnival')
+    await expect(page.getByRole('alert')).toContainText('Cloud Carnival')
+    await expect(page.getByRole('heading', { name: 'Delivery complete!' })).toBeVisible()
+  }
+
+  const routes = [
+    { name: 'Cloud Carnival', won: 'Parade mail delivered!', flight: { trace: carnivalInputTrace, finishTick: carnivalFinishTick } },
+    { name: 'Galeglass Viaduct', won: 'Bridge mail delivered!', flight: expansionRoutes.viaduct },
+    { name: 'Midnight Clocktower', won: 'Midnight mail delivered!', flight: expansionRoutes.clocktower },
+  ]
+  for (const { name, won, flight } of routes) {
+    await press('Continue to ' + name)
+    await expect(page.locator('#route-name')).toHaveText(name)
+    await expect(page.locator('#stamps')).toHaveText('0')
+    await expect(page.locator('#objective')).toBeVisible()
+    if (name === 'Cloud Carnival') {
+      await expect(page.locator('#seals')).toHaveText('0')
+      if (touch) {
+        await press('Mute sound')
+        await expect(page.getByRole('button', { name: 'Enable sound' })).toBeVisible()
+      } else {
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('heading', { name: 'Delivery paused' })).toBeVisible()
+        await page.clock.runFor(1500)
+        await press('Resume delivery')
+      }
+    }
+    await flyRoute(page, flight, send)
+    await expect(page.getByRole('heading', { name: won })).toBeVisible()
+    if (name === 'Cloud Carnival') await expect(page.locator('#seals')).toHaveText('3')
+  }
+  await expect(page.locator('#next-route')).toBeHidden()
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0])
+  await press('Choose courier')
+  const last = page.getByRole('button', { name: 'Midnight Clocktower', exact: true })
+  await expect(last).toBeEnabled()
+  await page.reload()
+  if (touch) await expect(last).toBeDisabled()
+  else await expect(last).toBeEnabled()
 }
 
-test('Nia finishes Morning Delivery and Cloud Carnival with the keyboard', async ({ page }) => {
-  test.setTimeout(180_000)
+test('Nia completes all four deliveries and collects every stamp by keyboard', async ({ page }) => {
+  test.setTimeout(240_000)
   await startDelivery(page, 'Nia')
-  await page.keyboard.down('ArrowRight')
-  await flyRoute(page, () => page.keyboard.down('Space'), () => page.keyboard.up('Space'))
-  await page.keyboard.up('ArrowRight')
-  await expect(page.getByRole('heading', { name: /delivery complete/i })).toBeVisible()
-  const next = page.getByRole('button', { name: 'Continue to Cloud Carnival' })
-  await page.route('**/art/carnival/bandstand.webp', route => route.abort(), { times: 1 })
-  await next.click({ force: true })
-  await expect(page.getByRole('alert')).toContainText('Cloud Carnival')
-  await expect(page.getByRole('heading', { name: /delivery complete/i })).toBeVisible()
-  await next.click({ force: true })
-  await checkCarnivalStart(page)
-  // Pausing consumes no course ticks, so the same input trace works after resuming.
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('heading', { name: 'Delivery paused' })).toBeVisible()
-  await page.clock.runFor(1500)
-  await page.getByRole('button', { name: 'Resume delivery' }).click({ force: true })
   const keys = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'Space' }
-  await playCarnival(page, async (control, held) => {
+  await finishCampaign(page, async (control, held) => {
     if (held) await page.keyboard.down(keys[control])
     else await page.keyboard.up(keys[control])
   })
-  await page.getByRole('button', { name: /choose courier/i }).click({ force: true })
-  await expect(page.getByRole('button', { name: /finn/i })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Cloud Carnival', exact: true })).toBeEnabled()
 })
 
 test('three falls lead to game over and a clean retry', async ({ page }) => {
@@ -116,53 +126,32 @@ test('three falls lead to game over and a clean retry', async ({ page }) => {
 test.describe('375px touchscreen', () => {
   test.use({ viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true })
 
-  test('Finn completes both routes with two fingers and storage disabled', async ({ page, context }) => {
-    test.setTimeout(180_000)
+  test('Finn completes all four deliveries with two fingers and storage blocked', async ({ page, context }) => {
+    test.setTimeout(240_000)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Unavailable', 'SecurityError') } })
     })
     await startDelivery(page, 'Finn', true)
     const client = await context.newCDPSession(page)
-    const contact = async (selector: string, id: number) => {
-      const button = page.locator(selector)
-      await expect(button).toBeInViewport()
-      const rect = await button.boundingBox()
-      if (!rect) throw new Error(`Missing touch target ${selector}`)
-      return { id, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-    }
-    const right = await contact('#right', 1)
-    const jump = await contact('#jump', 2)
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [right] })
-    await flyRoute(page,
-      async () => { await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [right, jump] }) },
-      async () => {
-        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [jump] })
-        await expect(page.locator('#right')).toHaveAttribute('data-held', 'true')
-        await expect(page.locator('#jump')).not.toHaveAttribute('data-held', 'true')
-      },
-    )
-    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await expect(page.getByRole('heading', { name: /delivery complete/i })).toBeVisible()
-    expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0])
-    await page.getByRole('button', { name: 'Continue to Cloud Carnival' }).tap({ force: true })
-    await checkCarnivalStart(page)
-    await page.getByRole('button', { name: 'Mute sound', exact: true }).tap({ force: true })
-    await expect(page.getByRole('button', { name: 'Enable sound' })).toBeVisible()
-    const contacts = new Map<CarnivalControl, Awaited<ReturnType<typeof contact>>>()
-    await playCarnival(page, async (control, held) => {
+    const contacts = new Map<Control, { id: number; x: number; y: number }>()
+    await finishCampaign(page, async (control, held) => {
       if (held) {
-        contacts.set(control, await contact('#' + control, control === 'jump' ? 2 : 1))
+        const button = page.locator('#' + control)
+        await expect(button).toBeInViewport()
+        const rect = await button.boundingBox()
+        if (!rect) throw new Error('Missing touch control: ' + control)
+        contacts.set(control, { id: control === 'jump' ? 2 : 1, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+        expect(contacts.size).toBeLessThanOrEqual(2)
         await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...contacts.values()] })
       } else {
         const released = contacts.get(control)!
         contacts.delete(control)
         await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: contacts.size ? [released] : [] })
+        for (const remaining of contacts.keys()) {
+          if (await page.locator('#overlay').isHidden()) await expect(page.locator('#' + remaining)).toHaveAttribute('data-held', 'true')
+        }
       }
-    })
-    await page.getByRole('button', { name: /choose courier/i }).tap({ force: true })
-    await expect(page.getByRole('button', { name: 'Cloud Carnival', exact: true })).toBeEnabled()
-    await page.reload()
-    await expect(page.getByRole('button', { name: 'Cloud Carnival', exact: true })).toBeDisabled()
+    }, true)
   })
 })

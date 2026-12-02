@@ -120,6 +120,19 @@ it("retains the short single-voice jump cue", () => {
   expect(voice.stop.mock.calls[0][0] - context.currentTime).toBeLessThan(0.2);
 });
 
+it("sounds a rising arrival and a falling clock warning", () => {
+  for (const event of ["skiff-dock", "clock-warning"] as const) {
+    const { audio, context } = instrumentAudio();
+    audio.play(event);
+    const voice = context.createOscillator.mock.results[0].value;
+    const from = voice.frequency.setValueAtTime.mock.calls[0][0];
+    const to = voice.frequency.exponentialRampToValueAtTime.mock.calls[0][0];
+    expect(from).toBeGreaterThan(20);
+    expect(to).toBeGreaterThan(20);
+    expect(to > from).toBe(event === "skiff-dock");
+  }
+});
+
 it.each(["drum", "ribbon", "lantern"] as const)("plays audible voices for the %s booth cue through the mute control", cue => {
   const { audio, context } = instrumentAudio();
   audio.play(cue);

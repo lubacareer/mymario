@@ -2,6 +2,7 @@ import type { GameState } from './game/simulation';
 import { ROUTES, type Platform, type RouteId } from './game/level';
 import { loadGraphics } from './graphics';
 import { drawCarnivalScenery, drawCarnivalDevices, drawFinale } from './carnival-scene';
+import { drawDistrictDeck, drawDistrictFlag } from './district-scene';
 import { cameraLayout, courierFrame, islandSlices } from './scene-layout';
 
 type Paint = CanvasRenderingContext2D;
@@ -9,17 +10,25 @@ type View = ReturnType<typeof cameraLayout>;
 
 const ATLAS_SCALE = 2;
 const POST_OFFICE_HEIGHT = 84;
-// Ground contact sits midway down the grass strip (around row 108 of the 320px source).
-const SURFACE_IN_IMAGE = 108 / 320;
+// Row of the walkable surface within each cropped terrain illustration.
+const SURFACE_IN_IMAGE: Record<RouteId, number> = {
+  morning: 108 / 320, carnival: 108 / 320, viaduct: 12 / 258, clocktower: 42 / 253,
+};
 const TAU = Math.PI * 2;
 
-function drawSky(ctx: Paint, sky: HTMLImageElement, view: View, stageWidth: number, carnival: boolean) {
+function drawSky(ctx: Paint, sky: HTMLImageElement, view: View, stageWidth: number, routeId: RouteId) {
   const scale = Math.max(view.width / sky.width, view.height / sky.height) * 1.07;
   const width = sky.width * scale;
   const height = sky.height * scale;
   const progress = view.cameraX / Math.max(1, stageWidth - view.width);
   ctx.drawImage(sky, -(width - view.width) * (0.25 + 0.5 * progress), (view.height - height) / 2, width, height);
-  if (carnival) return;
+  // Atmospheric perspective keeps distant gilded bridges and roofs behind playable edges.
+  if (routeId === 'viaduct' || routeId === 'clocktower') {
+    ctx.fillStyle = routeId === 'viaduct' ? 'rgba(222, 241, 243, 0.24)' : 'rgba(19, 30, 65, 0.33)';
+    ctx.fillRect(0, 0, view.width, view.height);
+    return;
+  }
+  if (routeId !== 'morning') return;
   const haze = ctx.createLinearGradient(0, 0, 0, view.height);
   haze.addColorStop(0, 'rgba(239, 249, 231, 0.07)');
   haze.addColorStop(0.72, 'rgba(230, 246, 238, 0.37)');
@@ -150,12 +159,18 @@ export async function createScene(canvas: HTMLCanvasElement, routeId: RouteId = 
     ctx.setTransform(width / view.width, 0, 0, height / view.height, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    drawSky(ctx, art.sky, view, level.width, routeId === 'carnival');
+    drawSky(ctx, art.sky, view, level.width, routeId);
     const visible = (x: number) => x >= view.cameraX - 180 && x <= view.cameraX + view.width + 180;
     const time = reducedMotion ? 0 : state.ticks / 60;
     ctx.translate(-view.cameraX, view.offsetY);
     if ('bandstand' in art) {
       drawCarnivalScenery(ctx, art, state, visible, time);
+    } else if ('landmark' in art) {
+      const station = routeId === 'viaduct' ? level.checkpoint : level.bell;
+      if (visible(station.x)) drawAtFeet(ctx, art.landmark, station.x - 54, station.y + 2, 153);
+      if (visible(level.checkpoint.x)) {
+        drawDistrictFlag(ctx, level.checkpoint.x, level.checkpoint.y, state.checkpoint, time);
+      }
     } else {
       const officeX = level.spawn.x + 60;
       if (visible(officeX)) drawAtFeet(ctx, art['post-office'], officeX, level.spawn.y + 1, POST_OFFICE_HEIGHT);
@@ -165,9 +180,17 @@ export async function createScene(canvas: HTMLCanvasElement, routeId: RouteId = 
     level.platforms.forEach((platform, index) => {
       if (platform.x + platform.w < view.cameraX || platform.x > view.cameraX + view.width) return;
       const texture = islands[index];
-      ctx.drawImage(texture.canvas, platform.x, platform.y - texture.height * SURFACE_IN_IMAGE, texture.width, texture.height);
+      ctx.drawImage(texture.canvas, platform.x, platform.y - texture.height * SURFACE_IN_IMAGE[routeId], texture.width, texture.height);
     });
     if ('bandstand' in art) drawCarnivalDevices(ctx, art, state, visible, time);
+    if ('deck' in art) {
+      for (const deck of level.decks ?? []) {
+        const end = deck.kind === 'skiff' ? deck.endX : deck.x;
+        if (end + deck.w >= view.cameraX && deck.x <= view.cameraX + view.width) {
+          drawDistrictDeck(ctx, art.deck, deck, state.ticks);
+        }
+      }
+    }
     drawStamps(ctx, art.stamp, state, visible, time);
     drawBeetles(ctx, art.beetle, state, visible, time);
     drawCourier(ctx, art[state.hero], state, reducedMotion);

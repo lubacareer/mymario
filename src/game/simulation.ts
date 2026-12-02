@@ -1,12 +1,14 @@
 import { LEVEL, ROUTES, type Level, type Rect, type RouteId } from './level'
 import { boothSeals, CARNIVAL_PROPS, floatAt, type Booths } from './carnival'
+import { deckAt } from './decks'
 
 export { LEVEL }
 export const STEP_SECONDS = 1 / 60
 export type Hero = 'nia' | 'finn'
 export type GameEvent = 'jump' | 'stamp' | 'stomp' | 'hurt' | 'checkpoint' | 'victory' | 'gameover'
-  | 'drum' | 'ribbon' | 'lantern'
+  | 'drum' | 'ribbon' | 'lantern' | 'clock-warning' | 'skiff-dock'
 type Direction = -1 | 0 | 1
+type Surface = Rect & { oneWay?: true }
 
 export interface InputFrame {
   direction: Direction
@@ -94,14 +96,14 @@ function overlapsY(a: Rect, b: Rect) {
   return a.y < b.y + b.h && a.y + a.h > b.y
 }
 
-function moveHorizontal(p: Player, direction: Direction, width: number, solids: readonly Rect[]) {
+function moveHorizontal(p: Player, direction: Direction, width: number, solids: readonly Surface[]) {
   const target = direction * RUN_SPEED
   const change = (direction === 0 ? BRAKING : ACCELERATION) * STEP_SECONDS
   p.vx += Math.max(-change, Math.min(change, target - p.vx))
   if (direction !== 0) p.facing = direction
   p.x = Math.max(0, Math.min(width - p.w, p.x + p.vx * STEP_SECONDS))
   for (const block of solids) {
-    if (!overlapsX(p, block) || !overlapsY(p, block)) continue
+    if (block.oneWay || !overlapsX(p, block) || !overlapsY(p, block)) continue
     if (p.vx > 0) p.x = block.x - p.w
     if (p.vx < 0) p.x = block.x + block.w
     p.vx = 0
@@ -127,7 +129,7 @@ function beginJump(p: Player, input: InputFrame, events: GameEvent[]) {
   if (!p.grounded && p.coyoteTicks > 0) p.coyoteTicks--
 }
 
-function moveVertical(p: Player, solids: readonly Rect[], float?: Rect) {
+function moveVertical(p: Player, solids: readonly Surface[], decks: readonly Rect[]) {
   const previousTop = p.y
   const previousSpeed = p.vy
   p.vy += GRAVITY * STEP_SECONDS
@@ -143,18 +145,19 @@ function moveVertical(p: Player, solids: readonly Rect[], float?: Rect) {
       p.grounded = true
       p.cutJump = false
       landed = block
-    } else if (p.vy < 0 && previousTop >= block.y + block.h && p.y <= block.y + block.h) {
+    } else if (!block.oneWay && p.vy < 0 && previousTop >= block.y + block.h && p.y <= block.y + block.h) {
       p.y = block.y + block.h
       p.vy = 0
     }
   }
-  // The parade deck is one-way so players can board it from the return walkway below.
-  if (float && overlapsX(p, float) && p.vy > 0 && previousTop + p.h <= float.y && p.y + p.h >= float.y) {
-    p.y = float.y - p.h
+  // One-way decks can be boarded from below, including from the Carnival return walkway.
+  for (const deck of decks) {
+    if (!overlapsX(p, deck) || previousTop + p.h > deck.y || p.y + p.h < deck.y || p.vy < 0) continue
+    p.y = deck.y - p.h
     p.vy = 0
     p.grounded = true
     p.cutJump = false
-    landed = float
+    landed = deck
   }
   return landed
 }
@@ -244,7 +247,7 @@ function collectAndDeliver(state: GameState, events: GameEvent[]) {
     events.push('checkpoint')
   }
   if (centreX >= level.bell.x && p.y + p.h <= level.bell.y
-    && (level.id === 'morning' || boothSeals(state.booths) === 3)) {
+    && (level.id !== 'carnival' || boothSeals(state.booths) === 3)) {
     state.status = 'won'
     events.push('victory')
   }
@@ -256,20 +259,33 @@ export function stepGame(state: GameState, input: InputFrame): GameEvent[] {
   if (state.status !== 'playing') return events
   state.ticks++
   const player = state.player
-  let solids: readonly Rect[] = state.level.platforms
-  let float: Rect | undefined
+  let solids: readonly Surface[] = state.level.platforms
+  const decks: Rect[] = []
   if (state.level.id === 'carnival') {
     solids = boothSeals(state.booths) === 3 ? carnivalGround : carnivalClosed
-    float = floatAt(state.ticks)
+    const float = floatAt(state.ticks)
+    decks.push(float)
     const prior = floatAt(state.ticks - 1)
     if (player.grounded && player.y + player.h === prior.y && overlapsX(player, prior)) {
       player.x += float.x - prior.x
     }
   }
+  for (const deck of state.level.decks ?? []) {
+    const now = deckAt(deck, state.ticks)
+    if (now.phase !== 'retracted') decks.push(now)
+    const prior = deckAt(deck, state.ticks - 1)
+    if (deck.kind === 'skiff' && player.grounded && player.y + player.h === prior.y && overlapsX(player, prior)) {
+      player.x += now.x - prior.x
+    }
+    if (Math.abs(player.x + player.w / 2 - now.x - now.w / 2) < 280) {
+      if (now.phase === 'warning' && prior.phase === 'open') events.push('clock-warning')
+      if (deck.kind === 'skiff' && now.ticksRemaining === deck.tripTicks) events.push('skiff-dock')
+    }
+  }
   const previousBottom = player.y + player.h
   beginJump(player, input, events)
   moveHorizontal(player, input.direction, state.level.width, solids)
-  const landed = moveVertical(player, solids, float)
+  const landed = moveVertical(player, solids, decks)
   if (state.level.id === 'carnival') visitBooths(state, landed, events)
   if (player.y > state.level.height + player.h) {
     loseLife(state, events)

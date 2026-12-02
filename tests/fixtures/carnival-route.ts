@@ -43,7 +43,7 @@ export const carnivalFinishTick = 995
 export const carnivalRecoveryTrace: readonly CarnivalInputChange[] = [
   ...carnivalInputTrace.filter(({ tick }) => tick < 368 || tick === 508),
   { tick: 557, direction: -1, jump: false },
-  { tick: 689, direction: 0, jump: false },
+  { tick: 695, direction: 0, jump: false },
   { tick: 865, direction: 0, jump: true },
   { tick: 900, direction: 0, jump: false },
   { tick: 902, direction: 0, jump: true },
